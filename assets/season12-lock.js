@@ -27,7 +27,7 @@
       html = html.split(content.source.href).join(sourceUrl);
     }
     try { sessionStorage.setItem(storageName, JSON.stringify({key: encode(keyBytes), expires})); } catch (_) {}
-    const controls = '<div style="position:fixed;right:16px;bottom:16px;z-index:9999"><button id="s12-lock-now" style="padding:10px 16px;border:1px solid #22d3ee;border-radius:8px;background:#11141b;color:#f0f2f6;cursor:pointer">Lock Season 12</button></div>';
+    const controls = '<div style="position:fixed;right:16px;bottom:16px;z-index:9999"><button id="s12-lock-now" style="padding:10px 16px;border:1px solid #22d3ee;border-radius:8px;background:#11141b;color:#f0f2f6;cursor:pointer">Lock write-ups</button></div>';
     const script = '<script>(()=>{const n=' + JSON.stringify(storageName) + ';const expiry=' + expires + ';document.getElementById("s12-lock-now").addEventListener("click",()=>{try{sessionStorage.removeItem(n)}catch(_){}location.reload()});window.addEventListener("pageshow",()=>{try{if(Date.now()>=expiry||!sessionStorage.getItem(n))location.reload()}catch(_){}});setTimeout(()=>{try{sessionStorage.removeItem(n)}catch(_){}location.reload()},Math.max(0,expiry-Date.now()));})();<\/script>';
     html = html.replace(/<\/body>/i, () => controls + script + '</body>');
     document.open();
