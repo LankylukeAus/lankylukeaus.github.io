@@ -1,166 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Support — HTB Writeup (Lanky)</title>
-  <meta name="description" content="Hack The Box: Support — Easy Windows DC. Anonymous SMB → decompiled binary → LDAP → RBCD → SYSTEM.">
-  <link rel="stylesheet" href="../assets/style.css?v=10">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#127875;</text></svg>">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Support — Private write-up</title>
+  <link rel="stylesheet" href="../assets/style.css?v=11">
 </head>
 <body>
-  <header class="nav">
-    <div class="wrap">
-      <a class="brand" href="../index.html">lanky<span class="accent">.pwns</span></a>
-      <a class="link" href="../index.html#lab">← all writeups</a>
-    </div>
-  </header>
-
-  <article class="wrap">
-    <a class="back" href="../index.html#lab">back to writeups</a>
-    <img class="wu-logo" src="../assets/logos/support.png" alt="Support logo">
-    <h1 style="margin-top:16px;">Support</h1>
-    <div class="subtitle">Hack The Box · <a href="https://app.hackthebox.com/machines/Support" target="_blank" rel="noopener">app.hackthebox.com/machines/Support</a> · retired</div>
-    <div class="machine-meta">
-      <span class="pill rankp">Machine rank #12220</span>
-      <span class="pill" style="color:var(--cyan);border-color:rgba(46,230,214,0.35)">Windows</span>
-      <span class="pill diff-easy">Easy</span>
-      <span class="pill">Active Directory</span>
-      <span class="pill rooted">● Completed</span>
-    </div>
-
-    <div class="callout">
-      <span class="tag">TL;DR</span>
-      A chain of small misconfigurations ending in full domain compromise: an anonymous SMB share leaked a
-      .NET tool → decompiling it recovered an "obfuscated" LDAP bind password → LDAP exposed a user password in
-      cleartext → WinRM foothold → <code>GenericAll</code> over the DC enabled a Resource-Based Constrained
-      Delegation (RBCD) attack → <strong>SYSTEM</strong>. No CVE, no exploit — every step was a bad practice.
-    </div>
-
-    <h2><span class="num">01</span>Recon</h2>
-    <pre data-lang="bash"><code>nmap -sC -sV -oN nmap/support 10.10.11.174
-# 53 DNS, 88 Kerberos, 139/445 SMB, 389/636 LDAP, 5985 WinRM — classic Windows DC</code></pre>
-
-    <h2><span class="num">02</span>Foothold</h2>
-    <h3>Anonymous SMB share</h3>
-    <p>An SMB share allowed anonymous listing and exposed a .NET binary, <code>UserInfo.exe</code>:</p>
-    <pre data-lang="bash"><code>smbclient -N -L //10.10.11.174/          # enumerate shares anonymously
-smbclient -N //10.10.11.174/support-tools
-# get UserInfo.exe</code></pre>
-
-    <h3>Decompile → recover the LDAP bind password</h3>
-    <p>
-      Decompiling the binary (dnSpy / ILSpy) revealed a hardcoded LDAP bind credential that was "protected"
-      with a <strong>hardcoded XOR key + base64</strong> — obfuscation, not encryption. Reversing the routine
-      recovered the plaintext bind password in seconds.
-    </p>
-
-    <h3>LDAP leaks a cleartext user password</h3>
-    <p>Using the recovered bind account to query LDAP, a user's password sat in the <code>info</code> attribute in cleartext:</p>
-    <pre data-lang="bash"><code>ldapsearch -x -H ldap://10.10.11.174 -D 'support\ldap' -w '&lt;recovered-pw&gt;' \
-  -b 'DC=support,DC=htb' '(objectClass=user)' info</code></pre>
-
-    <div class="flag"><span class="label">user.txt</span>&lt;redacted&gt;</div>
-    <pre data-lang="bash"><code>evil-winrm -i 10.10.11.174 -u support -p '&lt;ldap-info-pw&gt;'   # WinRM foothold</code></pre>
-
-    <h2><span class="num">03</span>Privilege Escalation — RBCD</h2>
-    <p>
-      BloodHound showed the foothold user's group held <code>GenericAll</code> over the Domain Controller
-      computer object. That's enough to stage a <strong>Resource-Based Constrained Delegation</strong> attack:
-      create a computer account, set it as an allowed delegate on the DC, then request a service ticket
-      impersonating a Domain Admin.
-    </p>
-    <pre data-lang="bash"><code># add a controlled computer account (MachineAccountQuota default = 10)
-# set RBCD on the DC, then impersonate Administrator via S4U
-rbcd.py -delegate-to 'DC$' -from 'FAKE01$' -action write support.htb/support
-getST.py -spn 'cifs/dc.support.htb' -impersonate Administrator support.htb/FAKE01$
-# use the ticket -> DA
-</code></pre>
-    <div class="flag"><span class="label">root.txt</span>&lt;redacted&gt;</div>
-
-    <h2><span class="num">04</span>Defensive takeaways</h2>
-    <ul>
-      <li><strong>Kill anonymous SMB access</strong> — it leaked the initial binary.</li>
-      <li><strong>Obfuscation ≠ encryption</strong> — never hardcode secrets in binaries; XOR+base64 is trivially reversed.</li>
-      <li><strong>Don't store passwords in directory attributes</strong> (<code>info</code>, <code>description</code>).</li>
-      <li><strong>Audit DACLs on Tier 0 assets</strong> — <code>GenericAll</code> on a DC is game over.</li>
-      <li><strong>Set <code>MachineAccountQuota</code> to 0</strong> to break RBCD at the source.</li>
-      <li>Defence in depth: the attacker must win every step — the defender only has to win one.</li>
-    </ul>
-
-
-
-    <aside class="writeup-evidence" aria-label="Professional capability evidence">
-      <span class="tag">ACS / SFIA technical evidence</span>
-      <p>This authorised lab documents a complete technical solution path: scoping, enumeration, hypothesis testing, exploitation, validation and remediation analysis. It demonstrates technical breadth and written communication; professional responsibility level is evidenced separately through employment episodes and referees.</p>
-      <div class="chips"><span class="chip">VUAS · Vulnerability assessment</span><span class="chip">PENT · Penetration testing</span><span class="chip">SCTY · Information security</span><span class="chip">IAMT · Identity &amp; access</span><span class="chip">SCAD · Security operations</span></div>
-    </aside>
-    <section class="hardening-guides" id="hardening-guides">
-      <h2><span class="num">◆</span>If this were my environment</h2>
-      <p>The domain fell through anonymous file exposure, embedded credentials, cleartext directory data and excessive control over the DC object. I would prioritize directory hygiene and Tier 0 ACL review.</p>
-      <div class="hardening-plan">
-        <span class="tag">Priority controls</span>
-        <ul>
-        <li>Disable anonymous SMB access and inventory shares; publish only approved packages with access logging and integrity validation.</li>
-        <li>Move LDAP bind credentials to a managed secret store, rotate them automatically and never place passwords in description or info attributes.</li>
-        <li>Remove non-admin GenericAll/GenericWrite rights from DC computer objects and monitor changes to resource-based constrained delegation.</li>
-        <li>Set MachineAccountQuota to the business-required minimum, use LAPS for local accounts and separate administrative identities by tier.</li>
-        </ul>
-      </div>
-
-      <h3>Hardening guides and benchmarks</h3>
-      <p class="guide-intro">These references offer different implementation paths: consensus benchmarks, prescriptive government checklists, vendor baselines and application-security verification requirements. I would select the profile that matches the system's role, document exceptions, test it in staging and continuously measure drift.</p>
-      <div class="guide-grid">
-        <a class="guide-card" href="https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/best-practices-for-securing-active-directory" target="_blank" rel="noopener">
-          <span class="guide-source">Microsoft</span>
-          <strong>Securing Active Directory</strong>
-          <span>Tiering, privileged account protection, patching, monitoring and recovery guidance for AD DS.</span>
-        </a>
-        <a class="guide-card" href="https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations" target="_blank" rel="noopener">
-          <span class="guide-source">Microsoft</span>
-          <strong>Windows audit policy recommendations</strong>
-          <span>Baseline and stronger audit settings for workstations, servers and directory objects.</span>
-        </a>
-        <a class="guide-card" href="https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security-hardening" target="_blank" rel="noopener">
-          <span class="guide-source">Microsoft</span>
-          <strong>SMB security hardening</strong>
-          <span>Signing, encryption, guest access, dialect controls and defenses against credential relay.</span>
-        </a>
-        <a class="guide-card" href="https://learn.microsoft.com/en-us/windows-server/identity/laps/laps-overview" target="_blank" rel="noopener">
-          <span class="guide-source">Microsoft</span>
-          <strong>Windows LAPS</strong>
-          <span>Automatic rotation and protected storage of unique local administrator passwords.</span>
-        </a>
-        <a class="guide-card" href="https://learn.microsoft.com/en-us/windows-server/security/osconfig/osconfig-how-to-configure-security-baselines" target="_blank" rel="noopener">
-          <span class="guide-source">Microsoft</span>
-          <strong>Windows Server 2025 baseline</strong>
-          <span>Role-aware OSConfig baseline covering firewalling, credentials, SMB signing, auditing and tamper resistance.</span>
-        </a>
-        <a class="guide-card" href="https://www.cisecurity.org/cis-benchmarks" target="_blank" rel="noopener">
-          <span class="guide-source">CIS</span>
-          <strong>CIS Benchmarks</strong>
-          <span>Consensus configuration baselines for operating systems, servers, containers and applications.</span>
-        </a>
-        <a class="guide-card" href="https://public.cyber.mil/stigs/downloads/" target="_blank" rel="noopener">
-          <span class="guide-source">DISA</span>
-          <strong>STIG Document Library</strong>
-          <span>DoD hardening checklists for Windows, Linux, Active Directory, IIS, databases and application servers.</span>
-        </a>
-        <a class="guide-card" href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html" target="_blank" rel="noopener">
-          <span class="guide-source">OWASP</span>
-          <strong>Secrets Management Cheat Sheet</strong>
-          <span>Centralized storage, injection, scoping, auditing and rotation of credentials and keys.</span>
-        </a>
-      </div>
-      <div class="callout hardening-note">
-        <span class="tag">Operational note</span>
-        CIS and DISA profiles can affect compatibility. Apply them through version-controlled policy, start in audit mode where supported, test business workloads and record every exception with an owner and review date.
-      </div>
-    </section>
-
-    <p style="margin-top:40px;"><a class="back" href="../index.html#lab">back to writeups</a></p>
-  </article>
-
-  <footer><div class="wrap">Support · completed · Lanky &nbsp;·&nbsp; <a href="../index.html#lab">all writeups</a></div></footer>
+  <main class="wrap">
+    <p><a href="../index.html#lab">← Back to Hacking Lab</a></p>
+    <h1>Support</h1>
+    <p>This write-up is unavailable on the public portfolio.</p>
+    <p><a href="https://lankyonline.org/lab.html">Sign in to the private Hacking Lab</a></p>
+  </main>
 </body>
 </html>

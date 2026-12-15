@@ -1,148 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CCTV — HTB Writeup (Lanky)</title>
-  <meta name="description" content="Hack The Box: CCTV — Easy Linux. Default creds → creds in shell history → forged auth signature to a local service.">
-  <link rel="stylesheet" href="../assets/style.css?v=10">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#127875;</text></svg>">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>CCTV — Private write-up</title>
+  <link rel="stylesheet" href="../assets/style.css?v=11">
 </head>
 <body>
-  <header class="nav">
-    <div class="wrap">
-      <a class="brand" href="../index.html">lanky<span class="accent">.pwns</span></a>
-      <a class="link" href="../index.html#lab">← all writeups</a>
-    </div>
-  </header>
-
-  <article class="wrap">
-    <a class="back" href="../index.html#lab">back to writeups</a>
-    <img class="wu-logo" src="../assets/logos/cctv.png" alt="CCTV logo">
-    <h1 style="margin-top:16px;">CCTV</h1>
-    <div class="subtitle">Hack The Box · <a href="https://app.hackthebox.com/machines/CCTV" target="_blank" rel="noopener">app.hackthebox.com/machines/CCTV</a> · retired</div>
-    <div class="machine-meta">
-      <span class="pill rankp">Machine rank #10401</span>
-      <span class="pill os-linux">Linux</span>
-      <span class="pill diff-easy">Easy</span>
-      <span class="pill">creds / auth-bypass</span>
-      <span class="pill rooted">● Completed</span>
-    </div>
-
-    <div class="callout">
-      <span class="tag">TL;DR</span>
-      A case study in credential hygiene: a surveillance dashboard left on <strong>default admin credentials</strong>,
-      a second account's password sitting in <strong>plaintext shell history</strong>, and a locally-running service
-      that could be tricked into trusting a <strong>forged authentication signature</strong>. Three preventable
-      misses chained into root — no zero-day required.
-    </div>
-
-    <h2><span class="num">01</span>Recon</h2>
-    <pre data-lang="bash"><code>nmap -sC -sV -oN nmap/cctv 10.10.11.XX
-# web front-end for a surveillance/CCTV management app
-gobuster dir -u http://10.10.11.XX -w /usr/share/wordlists/dirb/common.txt</code></pre>
-
-    <h2><span class="num">02</span>Foothold — default credentials</h2>
-    <p>
-      The CCTV management dashboard was still running on out-of-the-box <strong>default admin credentials</strong>.
-      Logging in gave an authenticated foothold into the application and access to functionality that exposed the
-      underlying host.
-    </p>
-    <div class="flag"><span class="label">user.txt</span>&lt;redacted&gt;</div>
-
-    <h2><span class="num">03</span>Lateral — password in shell history</h2>
-    <p>
-      With a foothold, basic post-exploitation enumeration paid off: a second account's password was sitting in
-      <strong>plaintext in shell history</strong>. Always read the history files.
-    </p>
-    <pre data-lang="bash"><code>cat ~/.bash_history /home/*/.bash_history 2>/dev/null
-cat ~/.zsh_history 2>/dev/null
-# credential for the next account, reused for su / SSH</code></pre>
-
-    <h2><span class="num">04</span>Privilege Escalation — forged auth signature</h2>
-    <p>
-      Root came from a locally-running service that validated authentication using a signature it could be
-      <strong>tricked into trusting</strong>. By forging a valid-looking signature, the service accepted the request
-      and executed it in a privileged context — an access-control / trust-boundary flaw rather than a memory bug.
-    </p>
-    <div class="flag"><span class="label">root.txt</span>&lt;redacted&gt;</div>
-
-    <h2><span class="num">05</span>Defensive takeaways</h2>
-    <ul>
-      <li><strong>Change default credentials</strong> on every appliance and dashboard — this was the whole front door.</li>
-      <li><strong>Keep secrets out of shell history</strong> — pass credentials via prompts or env, and clear history for service accounts.</li>
-      <li><strong>Least privilege on local services</strong>, and never trust a client-supplied signature without verifying it against a secret the client can't reach.</li>
-      <li>The "boring" controls — unique creds, clean history, least privilege — are the ones that get skipped and then exploited first.</li>
-    </ul>
-
-
-
-    <aside class="writeup-evidence" aria-label="Professional capability evidence">
-      <span class="tag">ACS / SFIA technical evidence</span>
-      <p>This authorised lab documents a complete technical solution path: scoping, enumeration, hypothesis testing, exploitation, validation and remediation analysis. It demonstrates technical breadth and written communication; professional responsibility level is evidenced separately through employment episodes and referees.</p>
-      <div class="chips"><span class="chip">VUAS · Vulnerability assessment</span><span class="chip">PENT · Penetration testing</span><span class="chip">SCTY · Information security</span><span class="chip">IAMT · Identity &amp; access</span></div>
-    </aside>
-    <section class="hardening-guides" id="hardening-guides">
-      <h2><span class="num">◆</span>If this were my environment</h2>
-      <p>No advanced exploit was needed: default credentials, plaintext history and a weak signature boundary supplied the whole path. I would start with identity hygiene and make the privileged service independently verify every request.</p>
-      <div class="hardening-plan">
-        <span class="tag">Priority controls</span>
-        <ul>
-        <li>Force a unique password at first boot, disable vendor defaults, require MFA for administration and restrict the dashboard to a management network.</li>
-        <li>Keep secrets out of command lines and shell history; inject short-lived credentials from a secrets manager and rotate anything exposed.</li>
-        <li>Use a standard authenticated protocol with replay protection and server-side key custody instead of a client-provided or forgeable signature.</li>
-        <li>Run the local service without root where possible, expose only a narrow socket/API and record every privileged action.</li>
-        </ul>
-      </div>
-
-      <h3>Hardening guides and benchmarks</h3>
-      <p class="guide-intro">These references offer different implementation paths: consensus benchmarks, prescriptive government checklists, vendor baselines and application-security verification requirements. I would select the profile that matches the system's role, document exceptions, test it in staging and continuously measure drift.</p>
-      <div class="guide-grid">
-        <a class="guide-card" href="https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html" target="_blank" rel="noopener">
-          <span class="guide-source">OWASP</span>
-          <strong>Secrets Management Cheat Sheet</strong>
-          <span>Centralized storage, injection, scoping, auditing and rotation of credentials and keys.</span>
-        </a>
-        <a class="guide-card" href="https://owasp.org/projects/asvs" target="_blank" rel="noopener">
-          <span class="guide-source">OWASP</span>
-          <strong>Application Security Verification Standard</strong>
-          <span>Testable requirements for authentication, access control, input handling, files and APIs.</span>
-        </a>
-        <a class="guide-card" href="https://csrc.nist.gov/pubs/sp/800/218/final" target="_blank" rel="noopener">
-          <span class="guide-source">NIST</span>
-          <strong>SP 800-218 Secure Software Development Framework</strong>
-          <span>Secure design, dependency governance, release integrity and vulnerability response practices.</span>
-        </a>
-        <a class="guide-card" href="https://www.cisecurity.org/controls/v8" target="_blank" rel="noopener">
-          <span class="guide-source">CIS</span>
-          <strong>CIS Critical Security Controls v8</strong>
-          <span>A prioritized control program for inventory, access, vulnerability management, logging and recovery.</span>
-        </a>
-        <a class="guide-card" href="https://www.cisecurity.org/cis-benchmarks" target="_blank" rel="noopener">
-          <span class="guide-source">CIS</span>
-          <strong>CIS Benchmarks</strong>
-          <span>Consensus configuration baselines for operating systems, servers, containers and applications.</span>
-        </a>
-        <a class="guide-card" href="https://public.cyber.mil/stigs/downloads/" target="_blank" rel="noopener">
-          <span class="guide-source">DISA</span>
-          <strong>STIG Document Library</strong>
-          <span>DoD hardening checklists for Windows, Linux, Active Directory, IIS, databases and application servers.</span>
-        </a>
-        <a class="guide-card" href="https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/security_hardening/index" target="_blank" rel="noopener">
-          <span class="guide-source">Red Hat</span>
-          <strong>RHEL 9 Security Hardening</strong>
-          <span>Host hardening, cryptographic policy, integrity, auditing, SELinux and compliance guidance.</span>
-        </a>
-      </div>
-      <div class="callout hardening-note">
-        <span class="tag">Operational note</span>
-        CIS and DISA profiles can affect compatibility. Apply them through version-controlled policy, start in audit mode where supported, test business workloads and record every exception with an owner and review date.
-      </div>
-    </section>
-
-    <p style="margin-top:40px;"><a class="back" href="../index.html#lab">back to writeups</a></p>
-  </article>
-
-  <footer><div class="wrap">CCTV · completed · Lanky &nbsp;·&nbsp; <a href="../index.html#lab">all writeups</a></div></footer>
+  <main class="wrap">
+    <p><a href="../index.html#lab">← Back to Hacking Lab</a></p>
+    <h1>CCTV</h1>
+    <p>This write-up is unavailable on the public portfolio.</p>
+    <p><a href="https://lankyonline.org/lab.html">Sign in to the private Hacking Lab</a></p>
+  </main>
 </body>
 </html>
