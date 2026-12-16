@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" fill="#0b1119"/>
+  <path d="M6 6h52v52H6z" fill="none" stroke="#82d9cd" stroke-width="2"/>
+  <text x="13" y="42" fill="#e9eee9" font-family="monospace" font-size="27" font-weight="700" letter-spacing="-3">LG</text>
+  <circle cx="49" cy="45" r="3" fill="#82d9cd"/>
+</svg>
